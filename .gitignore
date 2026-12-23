@@ -372,4 +372,9 @@ MigrationBackup/
 .ionide/
 
 # Fody - auto-generated XML schema
-FodyWeavers.xsd
+FodyWeavers.xsdbuild
+External/.DS_Store
+Code/.DS_Store
+build
+build/
+CMakeCache.txt
