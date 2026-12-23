@@ -10,29 +10,72 @@
 void createCommandPool(VkDevice device, uint32_t index, VkCommandPool* pool);
 static QueueData QUEUES; //todo js, move, guard against vk null
 
+//Kinda a stab at gauranteeing unique queue families for each of the queue queues ... Not sure if this is useful, may just revert to the previous iteraiton
+uint32_t get_unused_queue(
+    std::vector<VkQueueFamilyProperties> const& families, VkQueueFlags desired_flags,  std::vector<uint32_t>& alreadyUsed)
+{
+    uint32_t index = static_cast<uint32_t>(families.size() -1);
+    for (uint32_t i = 0; i < static_cast<uint32_t>(families.size()); i++) {
+        if (std::find(alreadyUsed.begin(), alreadyUsed.end(), i) != alreadyUsed.end())
+        {
+            continue;
+        }
+        if ((families[i].queueFlags & desired_flags) == desired_flags) {
+            alreadyUsed.push_back(i);
+                return i;
+        }
+    }
+    return index;
+}
+
 void INIT_QUEUES(vkb::Device device)
 {
         //Get queues -- the dedicated transfer queue will prevent this from running on many gpus
-        auto graphicsqueueResult = device.get_queue(vkb::QueueType::graphics);
-        auto presentqueueResult = device.get_queue(vkb::QueueType::present);
-        auto transferqueueResult = device.get_dedicated_queue(vkb::QueueType::transfer);
-        if (!transferqueueResult)
-        {
-            printf("NO DEDICATED TRANSFER QUEUE \n");
-            exit(1);
-        }
-        auto compute_ret = device.get_queue(vkb::QueueType::compute);
-
+    std::vector<uint32_t> usedFamilies = {};
+    auto& families = device.queue_families;
+    auto graphicsQueueFamilyIndex = get_unused_queue(families, VK_QUEUE_GRAPHICS_BIT, usedFamilies);
+    VkQueue graphicsQueue = VK_NULL_HANDLE;
+    (vkGetDeviceQueue(device,graphicsQueueFamilyIndex, 0, &graphicsQueue));
    
-              QUEUES.graphicsQueue = graphicsqueueResult.value();
-            QUEUES.graphicsQueueFamily = device.get_queue_index(vkb::QueueType::graphics).value();
-              QUEUES.presentQueue = presentqueueResult.value();
-            QUEUES.presentQueueFamily = device.get_queue_index(vkb::QueueType::present).value();
-              QUEUES.transferQueue = transferqueueResult.value();
-            QUEUES.transferQueueFamily = device.get_dedicated_queue_index(vkb::QueueType::transfer).value();
-              QUEUES.computeQueue = compute_ret.value();
-            QUEUES.computeQueueFamily = device.get_queue_index(vkb::QueueType::compute).value();
-        };
+    auto presentQueueFamilyIndex = get_unused_queue(families, VK_QUEUE_GRAPHICS_BIT, usedFamilies);
+    VkQueue presentQueue = VK_NULL_HANDLE;
+    (vkGetDeviceQueue(device,presentQueueFamilyIndex, 0, &presentQueue));
+    
+    VkQueue transferQueue = VK_NULL_HANDLE;
+    
+    auto transferqueueResult = device.get_dedicated_queue(vkb::QueueType::transfer);
+    uint32_t transferQueueFamilyIndex = UINT32_MAX;
+    if (!transferqueueResult)
+    {
+        printf("NO DEDICATED TRANSFER QUEUE \n");
+        transferQueueFamilyIndex = get_unused_queue(families, VK_QUEUE_TRANSFER_BIT, usedFamilies);
+        (vkGetDeviceQueue(device,transferQueueFamilyIndex, 0, &transferQueue));
+    }
+    else
+    {
+        transferQueue = transferqueueResult.value();
+    }
+//        assert(transferqueueResult ? transferqueueResult.value() != graphicsQueue : transferQueue != graphicsQueue);
+    
+    auto computeQueueFamilyIndex = get_unused_queue(families, VK_QUEUE_COMPUTE_BIT, usedFamilies);
+    VkQueue computeQueue = VK_NULL_HANDLE;
+    (vkGetDeviceQueue(device,computeQueueFamilyIndex, 0, &computeQueue));
+    
+    auto compute_ret = device.get_queue(vkb::QueueType::compute);
+
+
+    QUEUES.graphicsQueue = graphicsQueue;
+    QUEUES.graphicsQueueFamily = graphicsQueueFamilyIndex;
+    QUEUES.presentQueue = presentQueue;
+    QUEUES.presentQueueFamily = presentQueueFamilyIndex;
+
+          
+    QUEUES.transferQueue = transferQueue;
+    QUEUES.transferQueueFamily = transferqueueResult ? device.get_dedicated_queue_index(vkb::QueueType::transfer).value() : transferQueueFamilyIndex;
+
+    QUEUES.computeQueue =  computeQueue;
+    QUEUES.computeQueueFamily = computeQueueFamilyIndex;
+};
 
 QueueData* GET_QUEUES()
 {

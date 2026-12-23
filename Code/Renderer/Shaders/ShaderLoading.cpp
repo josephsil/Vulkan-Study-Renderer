@@ -24,7 +24,13 @@
 #ifndef _WIN32 // apple
 #define _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS
 #include <codecvt>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <mach-o/dyld.h>
+#include <libgen.h>
 #endif
+
 
 struct shaderPaths
 {
@@ -46,7 +52,7 @@ const struct Platform
 {
 #ifdef _WIN32
     static const platform_char* suffix;
-#else
+#elif __APPLE__
     static const char* suffix;
 #endif
 
@@ -55,7 +61,7 @@ const struct Platform
 #ifdef _WIN32
     OPENFN(f, (platform_char*)shaderPath.c_str());
     
-#else // apple
+#elif __APPLE__
         auto convertedStr =convert_platform_str(shaderPath);
         char* _c = const_cast<char*>(convertedStr.c_str());
         OPENFN(f, _c);
@@ -72,7 +78,7 @@ const struct Platform
         return path;
     }
     
-#else
+#elif __APPLE__
     
     static std::string convert_platform_str(std::wstring path) {
 
@@ -84,10 +90,46 @@ const struct Platform
         return converter.to_bytes(path);
     }
     
+    //Macos: todo js, windows version which noops
+    //TODO JS: cache the exe path one time
+    static platform_string relativePath(platform_char* path)
+    {
+#ifdef _WIN32
+        return path
+#elif __APPLE__
+           platform_char* exe_path = get_exe_path();
+            
+        assert(path[0] == '.'); //todo js
+        assert(path[1] == '/'); //todo js
+            // 4. Construct relative path to your resource
+            platform_char final_path[PATH_MAX];
+        
+            snprintf(final_path, sizeof(final_path), "%s/%s", exe_path, &path[2]);
+            
+            printf("Resolved Path: %s\n", final_path);
+            
+            return platform_string(path);
+#endif
+        
+    }
+    
+    
     static void OPENFN(FILE** f, platform_char* path)
     {
-        FILE* _f = fopen(path, "r");
-        f = &_f;
+        auto justifiedPath =relativePath(path);
+        FILE* _f = fopen(justifiedPath.c_str(), "r");
+        if (_f == NULL) {
+            perror("fopen failed"); // Prints exact macOS error to the console
+            printf("Error code: %d\n", errno);
+            printf("opening %s\n", justifiedPath.c_str());
+            char cwd[PATH_MAX];
+               if (getcwd(cwd, sizeof(cwd)) != NULL) {
+                   printf("Current working dir: %s\n", cwd);
+               }
+        }
+    
+        assert(_f != NULL);
+        *f = _f;
     }
 #endif
     
@@ -95,7 +137,7 @@ const struct Platform
 
 #ifdef _WIN32
     const platform_char* Platform::suffix =  L".compiled";
-#else
+#elif __APPLE__
     const char* Platform::suffix  =  ".compiled";
 #endif
 
@@ -111,7 +153,7 @@ std::span<std::span<platform_char>> parseShaderIncludeStrings(MemoryArena::Alloc
     uint32_t MAX_INCLUDES = 10; //arbitrary
     FILE* f;
     
-
+    printf("in parse for: %s\n", shaderPath.c_str());
     Platform::OPENFN(&f, const_cast<char*>(shaderPath.c_str()));
 
 
@@ -126,6 +168,7 @@ std::span<std::span<platform_char>> parseShaderIncludeStrings(MemoryArena::Alloc
     int scanningInclude = 0;
     int quotesCount = 0;
     int includeLength = 0;
+    assert(f != NULL);
     while ((c = fgetc(f)) != EOF)
     {
         switch (scanningInclude)
@@ -488,25 +531,35 @@ void ShaderLoader::shaderCompile(platform_string shaderFilename, shaderType stag
         // Mapping for other file types go here (cs_x_y, lib_x_y, etc.)
     }
 
-
+#ifdef __APPLE__
+    auto wf = _WidenString(filename);
+    auto wEP = _WidenString(entryPoint);
+    auto wTP = _WidenString(targetProfile);
+#else
+    auto wf = (filename);
+    auto wEP = (entryPoint);
+    auto wTP = (targetProfile);
+#endif
     // Configure the compiler arguments for compiling the HLSL shader to SPIR-V
     std::vector arguments = {
         // (Optional) name of the shader file to be displayed e.g. in an error mes`ge
-        filename.c_str(),
+      wf.c_str(),
         // Shader main entry point
-        LITSTRING("-E"), entryPoint,
+        (L"-E"),  wEP.c_str(),
         // Shader target profile
-        LITSTRING("-T"), targetProfile,
-        LITSTRING("-I"), LITSTRING("./Shaders/Includes"),
+        (L"-T"),  wTP.c_str(),
+        (L"-I"), (L"./Shaders/Includes"),
         // Compile to SPIRV
-        LITSTRING("-spirv"),
+        (L"-spirv"),
 #if _DEBUG
-         LITSTRING("-D"),
-         LITSTRING("_DEBUG"), //todo js: make sure to recompile shaders when this changes
+         (L"-D"),
+         (L"_DEBUG"), //todo js: make sure to recompile shaders when this changes
 #endif
-     LITSTRING("-fvk-support-nonzero-base-instance"),
-     LITSTRING("-Zi"),
-     LITSTRING("-fspv-debug=vulkan-with-source"),
+     (L"-fvk-support-nonzero-base-instance"),
+     (L"-Zi"),
+#ifndef __APPLE__
+     (L"-fspv-debug=vulkan-with-source"),
+#endif
     };
 
 
@@ -515,9 +568,8 @@ void ShaderLoader::shaderCompile(platform_string shaderFilename, shaderType stag
     std::vector<const wchar_t*> convertedArgsData = {};
 for(int i = 0; i < arguments.size(); i++)
 {
-    convertedArgs.push_back(_WidenString(arguments[i]));
-    const wchar_t* cstr = convertedArgsData[i];
-    convertedArgsData.push_back(cstr);
+    // convertedArgs.push_back(_WidenString(arguments[i]));
+    // convertedArgsData.push_back(&(convertedArgs[i][0]));
 }
 
 #endif //!_WIN32
@@ -531,11 +583,8 @@ for(int i = 0; i < arguments.size(); i++)
     CComPtr<IDxcResult> result{nullptr};
     hres = compiler->Compile(
         &buffer,
-#ifndef _WIN32
-        convertedArgsData.data(),
-#else  //!_WIN32
+
         arguments.data(),
-#endif //_WIN32
         static_cast<uint32_t>(arguments.size()),
         includeHandler,
         IID_PPV_ARGS(&result));

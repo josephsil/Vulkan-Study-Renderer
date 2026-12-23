@@ -48,6 +48,21 @@ DepthBufferInfo CreateDepthResources(rendererObjects initializedrenderer,
 						VK_OBJECT_TYPE_IMAGE, "DepthBufferInfo image", (uint64_t)image);
 	SetDebugObjectNameS(initializedrenderer.vkbdevice.device, 
 						VK_OBJECT_TYPE_IMAGE_VIEW, "DepthBufferInfo imageview", (uint64_t)view);
+    
+    auto tempBufferAndPool = commandPoolmanager->beginSingleTimeCommands(false);
+    VkImageMemoryBarrier2 barrier11 = GetImageBarrier(image,
+                                                      0,
+                                                      0,
+                                                      VK_IMAGE_LAYOUT_UNDEFINED,
+                                                      0,
+                                                      0,
+                                                      VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL, // //todo js: better layout?
+                                                      VK_IMAGE_ASPECT_DEPTH_BIT,
+                                                      0,
+                                                      1);
+    SetPipelineBarrier(tempBufferAndPool->buffer, {}, {&barrier11, 1 });
+
+    commandPoolmanager->endSingleTimeCommands(tempBufferAndPool, true); //todo js sync
 
 	return { .format = depthFormat, .image = image, .view = view, .vmaAllocation = alloc };
 }
@@ -88,7 +103,7 @@ DepthPyramidInfo CreateDepthPyramidResources(rendererObjects initializedrenderer
 								  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
 								  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
 								  (bufferInfo.image),
-								  (bufferInfo.vmaAllocation), HIZDEPTH, 1, false, "DEPTH PYRAMID TEXTURE");
+								  (bufferInfo.vmaAllocation), HIZDEPTH, 1, false, name);
 
 	auto cursor = MemoryArena::GetCurrentOffset(allocationArena);
 	auto scratchBuffer = MemoryArena::AllocSpan<char>(allocationArena, 256);
@@ -113,7 +128,7 @@ DepthPyramidInfo CreateDepthPyramidResources(rendererObjects initializedrenderer
 													  VK_IMAGE_LAYOUT_UNDEFINED,
 													  0,
 													  0,
-													  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+													  VK_IMAGE_LAYOUT_GENERAL, //todo js: better layout?
 													  VK_IMAGE_ASPECT_COLOR_BIT,
 													  0,
 													  HIZDEPTH);

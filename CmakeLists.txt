@@ -1,9 +1,17 @@
 #Initial config 
+#cmake -S . -B build -G "Xcode" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang           
+# cmake --build build --config Debug -- seems to copy files to wrong path
+include(FetchContent)
+
+
 
 cmake_minimum_required(VERSION 3.10)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 15.6)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 message(STATUS "Requested C++ standard: ${CMAKE_CXX_STANDARD}")
+# Must be set before project()
+set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum OS X deployment version" FORCE)
 project(VulkanRenderer)
 include(FetchContent)
 
@@ -13,6 +21,7 @@ set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO) #TODO JS
     file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
     	vulkan-tutorial.cpp
         code/**.cpp
+        code/**.h #Add headers for xcode
     )
 
     file(GLOB DEPENDENCY_SOURCES 
@@ -26,26 +35,52 @@ set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO) #TODO JS
         External/MeshLibraryImplementations.cpp
         External/mikktspace.c
     )
+find_package(Vulkan REQUIRED COMPONENTS dxc MoltenVK)
+get_filename_component(VULKAN_LIB_DIR "${Vulkan_LIBRARY}" DIRECTORY)
+
 
 add_executable(VulkanRenderer ${DEPENDENCY_SOURCES} ${SOURCES} )
-# 2. Find GLM (requires GLM installed or in project path)
-find_package(glm REQUIRED) 
+add_definitions(-DVK_ENABLE_BETA_EXTENSIONS)
 
-# Find the SDL2 package
-find_package(SDL2 REQUIRED)
-find_package(Vulkan REQUIRED COMPONENTS dxc)
+set(SDL_TEST OFF CACHE BOOL "" FORCE)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
 
+set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
+set(GLM_TEST_ENABLE OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(
+    SDL2
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG        release-2.32.10
+    GIT_SHALLOW    TRUE
+)
+
+FetchContent_Declare(
+    glm
+    GIT_REPOSITORY https://github.com/g-truc/glm.git
+    GIT_TAG        1.0.3
+    GIT_SHALLOW    TRUE
+)
+FetchContent_Declare(
+        fetch_ktx
+        GIT_REPOSITORY https://github.com/KhronosGroup/KTX-Software.git
+        GIT_TAG        v4.3.2
+           GIT_SHALLOW    TRUE
+)
+
+
+
+
+
+FetchContent_MakeAvailable(glm SDL2 fetch_ktx)  
 target_link_libraries(VulkanRenderer PRIVATE Vulkan::Vulkan glm::glm Vulkan::dxc_lib SDL2::SDL2)
 
 
 message(NOTICE "Fetching LibKTX from https://github.com/KhronosGroup/KTX-Software ...")
 set(KTX_FEATURE_STATIC_LIBRARY ON CACHE BOOL "Build KTX as a static library" FORCE)
-FetchContent_Declare(
-        fetch_ktx
-        GIT_REPOSITORY https://github.com/KhronosGroup/KTX-Software
-        GIT_TAG        v4.3.2
-)
-FetchContent_MakeAvailable(fetch_ktx)
+
 target_link_libraries(VulkanRenderer PRIVATE  ktx)
 target_include_directories(VulkanRenderer PRIVATE ${fetch_ktx_SOURCE_DIR}/include)
 
@@ -101,9 +136,10 @@ target_include_directories(VulkanRenderer PRIVATE ${INCLUDE_DIRS} ${DEPENDENCY_I
 set_target_properties(VulkanRenderer PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY_DEBUG   "CMAKE_x64/Debug"
     RUNTIME_OUTPUT_DIRECTORY_RELEASE "CMAKE_x64/Release"
+    BUILD_WITH_INSTALL_RPATH FALSE
+    INSTALL_RPATH_USE_LINK_PATH TRUE
+    BUILD_RPATH "${VULKAN_LIB_DIR}"
 )
-
-
 
 
 
@@ -129,8 +165,8 @@ foreach(dir ${ASSET_PATHS})
         add_custom_command(TARGET VulkanRenderer POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
                 "${CMAKE_SOURCE_DIR}/${dir}"
-                $<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/CMAKE_x64/Debug/${dir}>
-                $<$<CONFIG:Release>:${CMAKE_SOURCE_DIR}/CMAKE_x64/Release/${dir}>
+                $<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/build/CMAKE_x64/Debug/${dir}>
+                $<$<CONFIG:Release>:${CMAKE_SOURCE_DIR}/build/CMAKE_x64/Release/${dir}>
             )
 
 endforeach()

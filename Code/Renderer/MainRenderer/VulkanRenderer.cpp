@@ -1,3 +1,11 @@
+//TODO JS MAC PORT NOTES:
+/* Everything to do with importing textures is broken; need to copy the pc textures and meshes folders in.
+    If regenerated xcode project, need to remove the "copy if different" thing (can edit the xcodeproj in rider)
+    TODO: Fix that in cmake.
+ 
+    Renderer crashes due to what seems to be a meoltenvk bug fixed in 1.4.2:
+Error (0000000b:kIOGPUCommandBufferCallbackErrorPageFault) -- https://stackoverflow.com/questions/78147412/metal-sampling-texture-from-argument-buffer-generates-gpu-address-fault
+    --  https://github.com/KhronosGroup/MoltenVK/releases/tag/v1.4.2 "Fix device loss when using imported MTLTexture objects with Metal argument buffers.". */
 #include "VulkanRenderer.h"
 #include "vulkan/vulkan_core.h"
 #undef main
@@ -58,6 +66,7 @@ FullShaderHandle draw_compact_handle;
 //Slowly making this less of a giant class that owns lots of things and moving to these static FNS -- will eventually migrate thewm
 RenderPassDrawData DebugCullingData[100];
 LinearDictionary<FullShaderHandle, FullShaderHandle> PlaceholderDepthPassLookup = {};
+uint64_t debugFrameCtMac = 0;
 
 PerSceneShadowResources AllocateShadowMemory(rendererObjects initializedrenderer,
                                                     MemoryArena::Allocator* allocationArena);
@@ -292,7 +301,7 @@ void VulkanRenderer::InitializePipelines(size_t shadowCasterCount)
     copyBindings[5] = VkDescriptorSetLayoutBinding{19, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1, VK_SHADER_STAGE_COMPUTE_BIT, VK_NULL_HANDLE}; //meshlt data
 
     VkDescriptorSetLayout copyLayout = DescriptorSets::createVkDescriptorSetLayout(GetMainRendererContext(), copyBindings, "Copy DraIndirect Layout");
-    DescriptorDataForPipeline copyDescriptorData = DescriptorSets::CreateDescriptorDataForPipeline(GetMainRendererContext(), copyLayout, true, copyBindings, "Copy DraIndirect Set", descriptorPool, 2);
+    DescriptorDataForPipeline copyDescriptorData = DescriptorSets::CreateDescriptorDataForPipeline(GetMainRendererContext(), copyLayout, true, copyBindings, "Copy Draw Indirect Set", descriptorPool, 2);
    
     cullDataCopyLayoutIDX = pipelineLayoutManager.CreateNewGroup(GetMainRendererContext(), descriptorPool, {&copyDescriptorData, 1}, {&copyLayout, 1},  256, true, "Copy Draw layout");
     cull_copy_handle = pipelineLayoutManager.CreatePipeline(cullDataCopyLayoutIDX, globalResources.shaderLoader->compiledShaders["pre_cull_copy"],  "pre_cull_copy",  {});
@@ -398,15 +407,38 @@ void VulkanRenderer::InitializeRendererForScene(SceneSizeData sceneCountData) //
     {
         TextureUtilities::createImage(getPartialRendererContext(),SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,shadowFormat,VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                       VK_IMAGE_USAGE_SAMPLED_BIT,0,shadowResources.shadowImages[i],shadowResources.shadowMemory[i],1, MAX_SHADOWMAPS, true);
+        
+        auto tempBufferAndPool = commandPoolmanager->beginSingleTimeCommands(false);
+        VkImageMemoryBarrier2 barrier11 = GetImageBarrier(shadowResources.shadowImages[i],
+                                                          0,
+                                                          0,
+                                                          VK_IMAGE_LAYOUT_UNDEFINED,
+                                                          0,
+                                                          0,
+                                                          VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL, // //todo js: better layout?
+                                                          VK_IMAGE_ASPECT_DEPTH_BIT,
+                                                          0,
+                                                          1);
+        SetPipelineBarrier(tempBufferAndPool->buffer, {}, {&barrier11, 1 });
+
+        commandPoolmanager->endSingleTimeCommands(tempBufferAndPool, true); //todo js sync
+        
         TextureCreation::CreateTextureSampler(&shadowResources.shadowSamplers[i], GetMainRendererContext(), VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, 0, 1, true);
         SetDebugObjectName(vulkanObjects.vkbdevice.device, VK_OBJECT_TYPE_IMAGE,fmtToScratch( "SHADOW IMAGE FRAME{}\0",i).data(), (uint64_t)(shadowResources.shadowImages[i]));
 		SetDebugObjectName(vulkanObjects.vkbdevice.device, VK_OBJECT_TYPE_SAMPLER,fmtToScratch( "SHADOW SAMPLER FRAME{}\0",i).data(), (uint64_t)(shadowResources.shadowSamplers[i]));
         UpdateShadowImageViews(i, sceneCountData);
     }
-
+    
+#ifdef _WIN32
+    auto VK_SAMPLER_REDUCTION_MODE_MIN_OR_FALLBACK = VK_SAMPLER_REDUCTION_MODE_MIN;
+#else
+        
+    printf("WARNING: Sampler reduction mode disabled on non-windows ATM, TODO\n");
+    auto VK_SAMPLER_REDUCTION_MODE_MIN_OR_FALLBACK = VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE;
+#endif
 	//Textures the renderer globalls needs
-    TextureCreation::CreateDepthPyramidSampler(&globalResources.writeDepthMipSampler, VK_SAMPLER_REDUCTION_MODE_MIN, GetMainRendererContext(), HIZDEPTH);
-    TextureCreation::CreateDepthPyramidSampler(&globalResources.readDepthMipSampler, VK_SAMPLER_REDUCTION_MODE_MIN, GetMainRendererContext(), HIZDEPTH);
+    TextureCreation::CreateDepthPyramidSampler(&globalResources.writeDepthMipSampler, VK_SAMPLER_REDUCTION_MODE_MIN_OR_FALLBACK, GetMainRendererContext(), HIZDEPTH);
+    TextureCreation::CreateDepthPyramidSampler(&globalResources.readDepthMipSampler, VK_SAMPLER_REDUCTION_MODE_MIN_OR_FALLBACK, GetMainRendererContext(), HIZDEPTH);
 	
 	//Uniform buffers for objects
 	CreateUniformBuffers(sceneCountData.totalDrawCt, sceneCountData.objectCount, sceneCountData.lightCount);
@@ -537,9 +569,9 @@ void VulkanRenderer::CreateDescriptorSetPool(PerThreadRenderContext context, VkD
     
     std::vector<VkDescriptorPoolSize> sizes =
     {
-        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 16 },
-        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 16 },
-        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 },
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 155 },
+        { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 155 },
+        { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 155 },
         { VK_DESCRIPTOR_TYPE_SAMPLER, 2048 },
         { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2048 },
         { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2048 },
@@ -548,7 +580,7 @@ void VulkanRenderer::CreateDescriptorSetPool(PerThreadRenderContext context, VkD
 
     VkDescriptorPoolCreateInfo pool_info = {};
     pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    pool_info.flags = 0;
+    pool_info.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT; //todo js: hack to get around update limited
     pool_info.poolSizeCount = (uint32_t)sizes.size();
     pool_info.pPoolSizes = sizes.data();
     
@@ -617,15 +649,17 @@ std::span<DescriptorUpdateData> VulkanRenderer::CreatePerFrameDescriptorUpdates(
         }
         
         assert( &view != VK_NULL_HANDLE);
+        //TODO JS: Should be two seperate ones, read/write optimal, but moved to general to simpkify
         VkDescriptorImageInfo shadowInfo = {
-            .imageView = view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            .imageView = view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL
         };
         shadows[i] = shadowInfo;
     }
     VkDescriptorImageInfo* shadowSamplerInfo =  MemoryArena::Alloc<VkDescriptorImageInfo>(arena);
     *shadowSamplerInfo = {
-        .sampler  = shadowResources.shadowSamplers[frame], .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+        .sampler  = shadowResources.shadowSamplers[frame], .imageLayout = VK_IMAGE_LAYOUT_GENERAL
     };
+    
     
     //frame
     VkDescriptorBufferInfo* perMeshBufferInfo = MemoryArena::Alloc<VkDescriptorBufferInfo>(arena); 
@@ -871,7 +905,7 @@ VkRenderingAttachmentInfoKHR CreateRenderingAttatchmentWithLayout(VkImageView ta
 }
 VkRenderingAttachmentInfoKHR CreateRenderingAttatchmentStruct(VkImageView target, float clearColor, bool clear)
 {
-   return CreateRenderingAttatchmentWithLayout(target, clearColor, clear,VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL_KHR);
+   return CreateRenderingAttatchmentWithLayout(target, clearColor, clear,VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL);
 }
 
 void BeginRendering(VkRenderingAttachmentInfo* depthAttatchment, int colorAttatchmentCount, VkRenderingAttachmentInfo* colorAttatchment, VkExtent2D extent, VkCommandBuffer commandBuffer)
@@ -1136,7 +1170,7 @@ void VulkanRenderer::RecordMipChainCompute(ActiveRenderStepData* commandBufferCo
     VkImageMemoryBarrier2 barrier12 = GetImageBarrier(dstImage,
         VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
         VK_ACCESS_2_SHADER_READ_BIT |VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_IMAGE_LAYOUT_GENERAL, //todo js: should be optimal or something
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT ,
         VK_ACCESS_2_SHADER_WRITE_BIT   ,
         VK_IMAGE_LAYOUT_GENERAL,
@@ -1154,7 +1188,7 @@ void VulkanRenderer::RecordMipChainCompute(ActiveRenderStepData* commandBufferCo
     {
         VkDescriptorImageInfo* sourceInfo =  MemoryArena::Alloc<VkDescriptorImageInfo>(arena);
         *sourceInfo = {
-            .imageView = i == 0 ? srcView : pyramidviews[i-1], .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            .imageView = i == 0 ? srcView : pyramidviews[i-1], .imageLayout = VK_IMAGE_LAYOUT_GENERAL
         };
 
         VkDescriptorImageInfo* destinationInfo =  MemoryArena::Alloc<VkDescriptorImageInfo>(arena);
@@ -1198,7 +1232,7 @@ void VulkanRenderer::RecordMipChainCompute(ActiveRenderStepData* commandBufferCo
             VK_IMAGE_LAYOUT_GENERAL,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
              VK_ACCESS_SHADER_READ_BIT,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_IMAGE_LAYOUT_GENERAL, //todo js mac 0 -- shadowmap currently general rather than read only optimal
             VK_IMAGE_ASPECT_COLOR_BIT,
             i,
             1);
@@ -1445,7 +1479,10 @@ void SubmitCommandBuffer(ActiveRenderStepData* stepData)
     submitInfo.signalSemaphoreCount = stepData->signalSemaphoreCt;
     submitInfo.pSignalSemaphores = stepData->signalSempahore;
     
-    //Submit pass 
+    /* todo js mac
+     Execution of the command buffer was aborted due to an error during execution. Caused GPU Address Fault Error (0000000b:kIOGPUCommandBufferCallbackErrorPageFault)
+ https://github.com/KhronosGroup/MoltenVK/issues/2705*/
+    //Submit pass
     VK_CHECK(vkQueueSubmit(stepData->Queue, 1,
         &submitInfo, stepData->fence != nullptr? *stepData->fence : VK_NULL_HANDLE));
 }
@@ -1474,8 +1511,8 @@ void VulkanRenderer::Update(Scene* scene)
     ////Imgui
     ImGui::Begin("RENDERER Buffer preview window");
     ImGui::Text("TODO");
-    int imguiShadowIndex =1;
-    VkDescriptorSet img = GetOrRegisterImguiTextureHandle(shadowResources.shadowSamplers[imguiShadowIndex],shadowResources.shadowMapTextureArrayViews[imguiShadowIndex][3]);
+    int imguiShadowIndex =1 % MAX_FRAMES_IN_FLIGHT;
+//    VkDescriptorSet img = GetOrRegisterImguiTextureHandle(shadowResources.shadowSamplers[imguiShadowIndex],shadowResources.shadowMapTextureArrayViews[imguiShadowIndex][3]);
     //todo js: validation errors
     // VkDescriptorSet img_depth_0 = GetOrRegisterImguiTextureHandle(rendererResources.depthMipSampler,rendererResources.depthBufferInfo.view);
     // VkDescriptorSet img_depth_1 = GetOrRegisterImguiTextureHandle(rendererResources.depthMipSampler,rendererResources.depthPyramidInfo.viewsForMips[4]);
@@ -1506,6 +1543,7 @@ void VulkanRenderer::Update(Scene* scene)
     vkResetFences(vulkanObjects.vkbdevice.device, 1, &GetFrameData().inFlightFence);
 
 //////Render the actual frame///////
+    printf("Start of frame %d\n", debugFrameCtMac++); //TODO JS mac frame logging
     RenderFrame(scene);
 
     //Post frame
@@ -1519,6 +1557,7 @@ void VulkanRenderer::Update(Scene* scene)
         
     }
     currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
+    if (debugFrameCtMac > 10) exit(100); //TODO JS: Exit after first frame
 }
 
 VkPipelineStageFlags swapchainWaitStages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
@@ -1785,9 +1824,9 @@ VkCommandBuffer CreateAndBeginCommandBuffer(VkDevice device, CommandPoolManager*
 VkBufferMemoryBarrier2 GetIndirectComputeBarrierForBuffer(VkBuffer buffer)
 {
 	return GetBufferBarrier(buffer,
-							VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-							VK_ACCESS_MEMORY_WRITE_BIT,
-							VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+							VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+							VK_ACCESS_MEMORY_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
 							VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
 							VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
@@ -2044,9 +2083,15 @@ void VulkanRenderer::RenderFrame(Scene* scene)
 
 	VkBufferMemoryBarrier2 indirectCommandsBarrier = GetIndirectComputeBarrierForBuffer(thisFrameData->drawBuffers.buffer.data);
 	VkBufferMemoryBarrier2 compactIndirectsCommandBarrier = GetIndirectComputeBarrierForBuffer(thisFrameData->compactDrawBuffers.buffer.data);
+
 	VkBufferMemoryBarrier2 earlyDrawListBarrier = GetIndirectComputeBarrierForBuffer(thisFrameData->earlyDrawList.buffer.data);
+    VkBufferMemoryBarrier2 earlyDrawListBarrierNextFrame = GetIndirectComputeBarrierForBuffer(GetFrameData(nextFrame).earlyDrawList.buffer.data);
 	VkBufferMemoryBarrier2 compactionDataLoopBarrier = GetIndirectComputeBarrierForBuffer(thisFrameData->drawCompactionDataBuffer.buffer.data);
 	VkBufferMemoryBarrier2 indirectBarriers[3] = {indirectCommandsBarrier, earlyDrawListBarrier, compactIndirectsCommandBarrier};
+    VkBufferMemoryBarrier2 indirectBarriersLate[3] = {indirectCommandsBarrier, earlyDrawListBarrierNextFrame, compactIndirectsCommandBarrier};
+    
+    //TODO JS MAC: This is potentially overly conservative; added to pass validaiton
+    VkBufferMemoryBarrier2 compactionBarrierConservative[4] = { indirectCommandsBarrier, earlyDrawListBarrier, compactionDataLoopBarrier, compactIndirectsCommandBarrier};
     
 	VkImageMemoryBarrier2 shadowToOpaqueBarrier = GetDepthShaderWriteToReadBarrier(shadowResources.shadowImages[currentFrame]);
 	VkImageMemoryBarrier2 afterShadowRenderBarriers =  	GetDepthShaderWriteToReadBarrier(shadowResources.shadowImages[currentFrame]);
@@ -2321,7 +2366,7 @@ void VulkanRenderer::RenderFrame(Scene* scene)
 							   renderPasses,
 							   pipelineLayoutManager.GetLayout(cullDataCopyLayoutIDX),
 							   {&earlyDrawListBarrier, 1 }, 
-							   {&compactionDataLoopBarrier, 1},
+                               compactionBarrierConservative,
 							   indirectBarriers, copyStep);
 	//Bind compact compute
 	SubmitComputeWorkForPasses(&perFrameArenas[currentFrame],
@@ -2330,7 +2375,7 @@ void VulkanRenderer::RenderFrame(Scene* scene)
 							   renderPasses,
 							   pipelineLayoutManager.GetLayout(cullDataCopyLayoutIDX),
 							   {&earlyDrawListBarrier, 1 },
-							   {&compactionDataLoopBarrier, 1},
+                               compactionBarrierConservative,
 							   indirectBarriers, copyStep);
 
 	EndCommandBufferForStep(EarlyStep);
@@ -2392,7 +2437,7 @@ void VulkanRenderer::RenderFrame(Scene* scene)
 							   pipelineLayoutManager.GetPipeline(cullingLayoutIDX, 0),
 							   renderPasses,
 							   pipelineLayoutManager.GetLayout(cullingLayoutIDX),
-							   {&compactionDataLoopBarrier, 1}, {&compactionDataLoopBarrier, 1},
+							   {&compactionDataLoopBarrier, 1}, compactionBarrierConservative,
 							   indirectBarriers, computeStep);
 
 
@@ -2408,7 +2453,7 @@ void VulkanRenderer::RenderFrame(Scene* scene)
 							   renderPasses,
 							   pipelineLayoutManager.GetLayout(cullDataCopyLayoutIDX),
 							   {&earlyDrawListBarrier, 1 },
-							   {&compactionDataLoopBarrier, 1},
+                               compactionBarrierConservative,
 							   indirectBarriers, copyStep);
 
 	// //Submit commandbuffers
@@ -2473,7 +2518,7 @@ void VulkanRenderer::RenderFrame(Scene* scene)
 					pipelineLayoutManager.GetPipeline(cullingLayoutIDX, 0),
 							   renderPasses,
 					pipelineLayoutManager.GetLayout(cullingLayoutIDX),
-					{&compactionDataLoopBarrier, 1}, {&compactionDataLoopBarrier, 1},
+					{&compactionDataLoopBarrier, 1}, indirectBarriersLate,
 					indirectBarriers, lateComputeStep);
 
     EndCommandBufferForStep(PostRenderStep);
@@ -2553,7 +2598,7 @@ VkDescriptorSet VulkanRenderer::GetOrRegisterImguiTextureHandle(VkSampler sample
             return imguiRegisteredTextures.at(imageView);
         }
   
-     VkDescriptorSet set = ImGui_ImplVulkan_AddTexture(sampler, imageView,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+     VkDescriptorSet set = ImGui_ImplVulkan_AddTexture(sampler, imageView,VK_IMAGE_LAYOUT_GENERAL);
      imguiRegisteredTextures.emplace(imageView, set);
      return set;
     

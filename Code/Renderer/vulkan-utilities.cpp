@@ -46,7 +46,7 @@ VkDescriptorSetLayoutCreateInfo DescriptorSets::createInfoFromSpan(std::span<VkD
     _createInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
     _createInfo.bindingCount = static_cast<uint32_t>(bindings.size());
     _createInfo.pBindings = bindings.data();
-
+    _createInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT; //todo js hack to get around limit
     return _createInfo;
 }
 

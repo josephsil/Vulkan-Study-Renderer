@@ -3,6 +3,11 @@
 #include <string>
 #include <VkBootstrap.h>
 #include <General/MemoryArena.h>
+
+#ifdef __APPLE__
+//TODO JS: WIP
+//#define SINGLE_QUEUE_MODE
+#endif
 static constexpr int WIDTH = (int)(1280 * 2);
 static constexpr int HEIGHT = (int)(720 * 2);
 static constexpr size_t MAX_SHADOWCASTERS = 8;
@@ -11,8 +16,8 @@ static constexpr size_t MAX_SHADOWCASTERS = 8;
 #define MAX_SHADOWMAPS_WITH_CULLING (16)
 static constexpr int MAX_CAMERAS = 1;
 static constexpr int HIZDEPTH = 10;
-static constexpr int MAX_FRAMES_IN_FLIGHT = 3;
-static constexpr int SWAPCHAIN_SIZE = 2;
+static constexpr int MAX_FRAMES_IN_FLIGHT = 1;
+static constexpr int SWAPCHAIN_SIZE = 1;
 static constexpr int MAX_DRAWINDIRECT_COMMANDS = 1000000; //Draw commands per frmae
 static constexpr int MAX_DRAWS_PER_PIPELINE = 2000; //whatever, probably could be dynamic, will fix later 
 
@@ -29,8 +34,8 @@ std::span<T > CreatePerFrameCollection(MemoryArena::Allocator* arena)
 
 std::span<char> GetScratchStringMemory();
 void registerDebugUtilsFn(PFN_vkSetDebugUtilsObjectNameEXT ptr);
-void registerTransitionImagefn(PFN_vkTransitionImageLayoutEXT ptr);
-void registerCopyImageToMemoryFn(PFN_vkCopyImageToMemoryEXT ptr);
+//void registerTransitionImagefn(PFN_vkTransitionImageLayoutEXT ptr);
+//void registerCopyImageToMemoryFn(PFN_vkCopyImageToMemoryEXT ptr);
 void SetDebugObjectName(VkDevice device, VkObjectType type, char* name, uint64_t handle);
 void SetDebugObjectNameS(VkDevice device, VkObjectType type, std::string name, uint64_t handle);
 const char* GetDebugObjectName(uint64_t handle);
@@ -38,8 +43,9 @@ const char* GetDebugObjectName(uint64_t handle);
 //    VkDevice                                    device,
 //    uint32_t                                    transitionCount,
 //    const VkHostImageLayoutTransitionInfoEXT*   pTransitions);
-//    void vkCopyImageToMemory(VkDevice device, void*targetHostPointer, VkImage sourceImage,
-//    VkExtent3D extent, uint32_t mipLevel, uint32_t baseArrayLayer, uint32_t mipCt = 1, uint32_t layerCt = VK_REMAINING_ARRAY_LAYERS);
+
+void vkCopyImageToMemory(VkDevice device, void*targetHostPointer, VkImage sourceImage,
+    VkExtent3D extent, uint32_t mipLevel, uint32_t baseArrayLayer, uint32_t mipCt = 1, uint32_t layerCt = VK_REMAINING_ARRAY_LAYERS);
 
 void registerSuperluminal();
 

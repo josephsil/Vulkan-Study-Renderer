@@ -1,14 +1,15 @@
-#ifdef _WIN32 
-	#define _AMD64_ 
+#ifdef _WIN32
+	#define _AMD64_
 	#include <Superluminal/PerformanceAPI_capi.h>
 	#include "libloaderapi.h"
-#else
+#elif __APPLE__
 	#define NO_SUPERLUMINAL
-#endif 
+#endif
 #include "rendererGlobals.h"
 #include "VulkanIncludes/Vulkan_Includes.h"
 PFN_vkSetDebugUtilsObjectNameEXT FP_vkSetDebugUtilsObjectNameEXT;
 char scratchMemory[256];
+
 
 std::span<char> GetScratchStringMemory()
 {
@@ -45,14 +46,15 @@ void SetDebugObjectNameS(VkDevice device, VkObjectType type, std::string name, u
 
 
 
-PFN_vkTransitionImageLayoutEXT FP_vkTransitionImageLayoutEXT;
+//PFN_vkTransitionImageLayoutEXT FP_vkTransitionImageLayoutEXT;
+//
+//void registerTransitionImagefn(PFN_vkTransitionImageLayoutEXT ptr)
+//{
+//    FP_vkTransitionImageLayoutEXT = ptr;
+//}
 
-void registerTransitionImagefn(PFN_vkTransitionImageLayoutEXT ptr)
-{
-    FP_vkTransitionImageLayoutEXT = ptr;
-}
 
-
+///TODO JS: Probably a source of breakage for mac currently -- commented these out recently
 //void vkTransitionImageLayout(VkDevice device, uint32_t transitionCount,
 //    const VkHostImageLayoutTransitionInfoEXT* pTransitions)
 //{
@@ -148,6 +150,7 @@ void superLuminalEnd()
 
 void superLuminalAdd(const char* inID)
 {
+ 
 	#if defined(_DEBUG) && !defined(NO_SUPERLUMINAL)
    SuperluminalFns.BeginEvent(inID, NULL, PERFORMANCEAPI_MAKE_COLOR(128, 128, 255 ));
  #endif

@@ -29,10 +29,8 @@ bool FileCaching::FileExists(platform_string assetPath)
 }
 
 #ifdef _WIN32
-
 const wchar_t* suffix = L".modified";
-#else
-
+#elif __APPLE__
 const char* suffix = ".modified";
 #endif
 
@@ -40,7 +38,7 @@ size_t _strlen(char* p)
 {
 #ifdef _WIN32
 return strnlen_s(p, 1024) / sizeof(char); //-1 for null terminator
-#else
+#elif __APPLE__
 return strnlen(p, 1024) / sizeof(char);
 #endif
 }
@@ -49,7 +47,7 @@ std::wstring WidenString(std::string s)
 {
     return std::wstring(CA2W(std::string(s).c_str()));
 }
-#else
+#elif __APPLE__
 std::string WidenString(std::string s)
 {
     return std::string(s);

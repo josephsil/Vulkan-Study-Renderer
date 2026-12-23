@@ -1,9 +1,60 @@
 #include "MemoryArena.h"
 #ifdef _WIN32
 #include <windows.h>
-#else
-#include <sys/mman.h>
 #endif
+
+#ifdef __APPLE__ // apple
+#define _SILENCE_ALL_CXX17_DEPRECATION_WARNINGS
+#include <sys/mman.h>
+#include <codecvt>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <mach-o/dyld.h>
+#include <libgen.h>
+#endif
+
+
+
+//TODO JS: also todo move this file stuff
+
+#ifdef __APPLE__
+platform_char exe_path_memory[PATH_MAX];
+platform_char* exe_path;
+bool exe_path_initialized = false;
+platform_char* get_exe_path()
+{
+    if (exe_path_initialized)
+    {
+        return exe_path;
+    }
+    else
+    {
+        if (!exe_path_initialized)
+        {
+            char local_exe_path[PATH_MAX];
+            uint32_t bufsize = sizeof(local_exe_path);
+            // 1. Get the path of the executable
+            if (_NSGetExecutablePath(local_exe_path, &bufsize) != 0) {
+                printf("Buffer too small; need %u bytes\n", bufsize);
+                assert(false);
+            }
+            
+            // 2. Resolve to absolute path
+            realpath(local_exe_path, exe_path_memory);
+            printf("path path path \n %s \n", exe_path_memory);
+            
+            // 3. Extract the directory (strip the executable file name)
+            platform_char *dir = dirname(exe_path_memory);
+            exe_path =  dir;
+        }
+        
+        exe_path_initialized = true;
+    }
+    return exe_path;
+}
+
+#endif 
 MemoryArena::Allocator::~Allocator()
 {
 	assert(base != nullptr);
@@ -16,7 +67,7 @@ void MemoryArena::Initialize(Allocator* arena, uint32_t size)
 {
 #ifdef _WIN32
     arena->base = VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-#else //apple
+#elif __APPLE__
     arena->base = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     assert(arena->base != MAP_FAILED);
 #endif

@@ -51,7 +51,6 @@ void* BufferUtilities::CreateHostMappedBuffer(VmaAllocator allocator, VkDeviceSi
 {
     VmaAllocationInfo allocInfo;
     CreateBuffer(allocator, size, usage, VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                 VMA_ALLOCATION_CREATE_HOST_ACCESS_ALLOW_TRANSFER_INSTEAD_BIT |
                  VMA_ALLOCATION_CREATE_MAPPED_BIT,
                  allocation, &buffer, &allocInfo);
 
@@ -65,7 +64,7 @@ void* BufferUtilities::CreateHostMappedBuffer(VmaAllocator allocator, VkDeviceSi
     }
     printf(
         "NOT IMPLEMENTED: Allocation ended up in unmapped memory, see https://gpuopen-librariesandsdks.github.io/VulkanMemoryAllocator/html/usage_patterns.html advanced data uploading");
-    exit(-1);
+    assert(1==-1);
 }
 
 

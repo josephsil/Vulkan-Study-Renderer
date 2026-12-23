@@ -3,9 +3,7 @@
 #include <memory>
 #include <span>
 
-//< TODO JS: temporary home for this
-
-
+//< TODO JS: temporary home for this platform string stuff, since this is an 'outermost include'
 
 #ifdef _WIN32
     #include <sys/utime.h>
@@ -17,10 +15,6 @@
 typedef  std::wstring_view platform_stringview;
 typedef std::wstring platform_string;
 typedef  wchar_t platform_char;
-#else 
-#ifndef __APPLE__
-#define __APPLE__ 1
-#endif 
 #endif
 
 
@@ -35,7 +29,7 @@ typedef  wchar_t platform_char;
 typedef std::string_view platform_stringview;
 typedef std::string platform_string;
 typedef char platform_char;
-
+platform_char* get_exe_path();
 #endif 
 
 #ifdef UNICODE

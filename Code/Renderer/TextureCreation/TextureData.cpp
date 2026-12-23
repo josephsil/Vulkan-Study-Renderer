@@ -118,12 +118,14 @@ TextureCreation::TextureImportRequest TextureCreation::MakeCreationArgsFromFilep
     if (FileCaching::TryGetKTXCachedPath(arena, path, resultPath)) 
     {
         printf("Using cached texture at %s\n", resultPath.data()); //
+            //TODO JS: temporarily disabling out of date check
         if (!FileCaching::IsAssetOutOfDate(path))
         {
             auto settings = ImportSettingsForType(type);
             return MakeTextureCreationArgsFromCachedKTX(resultPath.data(),settings.mode, settings.uncompressed);
         }
     }
+    printf("Using uncached texture at %s\n", resultPath.data()); //
     
     TextureImportRequest args;
     args = TextureImportRequest{
@@ -416,20 +418,7 @@ uint32_t getFormatSize(VkFormat f)
 void readImageData(VkDevice device, VkImage image, void* data, VkExtent3D extent,
                    uint32_t level)
 {
-    VkImageToMemoryCopy copy = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_TO_MEMORY_COPY,
-        .pHostPointer = data,
-        .imageOffset = {},
-        .imageExtent = extent
-};
-    VkCopyImageToMemoryInfo copyImageToMemoryInfo = {
-.sType = VK_STRUCTURE_TYPE_COPY_IMAGE_TO_MEMORY_INFO,
-.srcImage = image,
-.regionCount = 1,
-.pRegions = &copy
-};
-   
-    vkCopyImageToMemory(device,&copyImageToMemoryInfo);
+       vkCopyImageToMemory(device, data, image, extent, level, 0, 1);
 }
 
 
